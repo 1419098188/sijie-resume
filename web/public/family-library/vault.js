@@ -7,7 +7,9 @@ window.FamilyVault=(()=>{
  async function get(relative){
   if(!/^e\/[a-f0-9]{48}\.bin$/.test(relative))throw Error('资料路径不正确。');
   const r=await fetch(relative,{credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer'});
-  if(!r.ok)throw Error('资料暂时没加载出来，请检查网络后重试。');return new Uint8Array(await r.arrayBuffer());
+  if(!r.ok)throw Error('资料暂时没加载出来，请检查网络后重试。');
+  const bytes=new Uint8Array(await r.arrayBuffer());
+  return decode.decode(bytes.subarray(0,5))==='FV64\n'?from64(decode.decode(bytes.subarray(5))):bytes;
  }
  async function decrypt(bytes,k,aad){
   if(bytes.length<33||decode.decode(bytes.slice(0,4))!=='FV01')throw Error('资料包格式不正确。');
@@ -37,9 +39,12 @@ window.FamilyVault=(()=>{
   key=candidate;index=decoded;delete index.engine;return index.data;
  }
  async function file(id,type='file'){
-  if(!key||!index)throw Error('请先解锁资料库。');if(!/^[A-Z]\d{3}$/.test(id)||!['file','preview'].includes(type))throw Error('资料编号不正确。');
+  if(!key||!index)throw Error('请先解锁资料库。');
+  const isPage=Number.isSafeInteger(type)&&type>0;
+  if(!/^[A-Z]\d{3}$/.test(id)||(!isPage&&!['file','preview'].includes(type)))throw Error('资料编号不正确。');
   const cacheKey=id+'/'+type;if(urls.has(cacheKey))return urls.get(cacheKey);
-  const entry=index.files[id]?.[type];if(!entry)throw Error('未收录这份材料。');
+  const entry=isPage?index.files[id]?.pages?.[type-1]:index.files[id]?.[type];
+  if(!entry)throw Error('未收录这份材料。');
   const epoch=generation,k=key;const bytes=await get(entry.path);const plain=await decrypt(bytes,k,entry.path);
   if(epoch!==generation||!key)throw Error('资料库已锁定。');
   const url=URL.createObjectURL(new Blob([plain],{type:entry.mime}));const result={url,name:entry.name};
